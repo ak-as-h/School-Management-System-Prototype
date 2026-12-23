@@ -5,7 +5,7 @@ import { SEED_NOTIFICATIONS, SEED_USERS } from "@/data/seed-users";
 import { authenticatePreviewUser, type AuthResult } from "@/lib/auth-adapter";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 import {
-  fetchCurrentSupabaseProfile,
+  fetchCurrentSupabaseBundle,
   signInWithSupabase,
   signOutFromSupabase,
 } from "@/lib/supabase/auth-service";
@@ -113,10 +113,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const supabase = createSupabaseBrowserClient();
 
       async function hydrateFromSupabase() {
-        const profile = await fetchCurrentSupabaseProfile();
+        const bundle = await fetchCurrentSupabaseBundle();
         if (!active) return;
 
-        if (profile) {
+        if (bundle) {
+          const { profile, linkedChildProfiles } = bundle;
           setSupabaseUser(profile);
           setSession({
             userId: profile.id,
@@ -130,14 +131,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 ? storedChildId
                 : profile.linkedStudentIds?.[0] ?? null;
             setActiveChildIdState(validChild);
+            setUsers((prev) => {
+              const merged = [...prev];
+              for (const child of linkedChildProfiles) {
+                const idx = merged.findIndex((u) => u.id === child.id);
+                if (idx >= 0) merged[idx] = child;
+                else merged.push(child);
+              }
+              return merged;
+            });
           }
           // Load directory best-effort for Principal/Office/Teacher views (RLS-scoped)
           listProfilesFromSupabase()
             .then((rows) => {
-              if (active && rows.length > 0) setUsers(rows);
+              if (!active || rows.length === 0) return;
+              if (profile.role === "parent" && linkedChildProfiles.length > 0) {
+                const merged = [...rows];
+                for (const child of linkedChildProfiles) {
+                  if (!merged.some((u) => u.id === child.id)) merged.push(child);
+                }
+                setUsers(merged);
+              } else {
+                setUsers(rows);
+              }
             })
             .catch(() => {
-              // Keep current user record available even if directory RLS restricts access
+              // Keep current user & linked child profiles available
             });
         } else {
           setSupabaseUser(null);
@@ -243,18 +262,37 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (supabaseMode) {
         const result = await signInWithSupabase({ email, password, expectedRole });
         if (result.success && result.session && result.user) {
+          const linkedChildren = result.linkedChildProfiles ?? [];
           setSupabaseUser(result.user);
           setSession(result.session);
 
+          if (result.user.role === "parent" && linkedChildren.length > 0) {
+            setUsers((prev) => {
+              const merged = [...prev];
+              for (const child of linkedChildren) {
+                const idx = merged.findIndex((u) => u.id === child.id);
+                if (idx >= 0) merged[idx] = child;
+                else merged.push(child);
+              }
+              return merged;
+            });
+          }
+
           listProfilesFromSupabase()
             .then((rows) => {
-              if (rows.length > 0) setUsers(rows);
+              if (rows.length > 0) {
+                const merged = [...rows];
+                for (const child of linkedChildren) {
+                  if (!merged.some((u) => u.id === child.id)) merged.push(child);
+                }
+                setUsers(merged);
+              }
             })
             .catch(() => {
               setUsers((prev) =>
                 prev.some((u) => u.id === result.user!.id)
                   ? prev
-                  : [result.user!, ...prev]
+                  : [result.user!, ...prev, ...linkedChildren]
               );
             });
 

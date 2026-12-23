@@ -78,7 +78,12 @@ export function AttendanceHub({
   }
 
   if (mode === "student") {
-    const selfStudent = students.find((s) => s.id === currentUser?.id || s.linkedUserId === currentUser?.id);
+    const selfStudent = students.find(
+      (s) =>
+        s.id === currentUser?.id ||
+        s.linkedUserId === currentUser?.id ||
+        (currentUser?.employeeOrStudentId && s.studentId === currentUser.employeeOrStudentId)
+    );
     return (
       <div className="space-y-5">
         <div>

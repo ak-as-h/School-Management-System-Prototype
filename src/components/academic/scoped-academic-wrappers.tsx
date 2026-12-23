@@ -63,7 +63,12 @@ export function StudentAcademicWrapper({
   const { currentUser } = useAuth();
   const { students, getClassLabel, getYearLabel } = useAcademic();
 
-  const selfStudent = students.find((s) => s.id === currentUser?.id || s.linkedUserId === currentUser?.id);
+  const selfStudent = students.find(
+    (s) =>
+      s.id === currentUser?.id ||
+      s.linkedUserId === currentUser?.id ||
+      (currentUser?.employeeOrStudentId && s.studentId === currentUser.employeeOrStudentId)
+  );
 
   if (view === "profile") {
     if (!selfStudent) return <p className="text-xs text-slate-500">Student profile not found.</p>;
